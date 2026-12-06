@@ -694,7 +694,6 @@ The analysis records metrics such as:
 This provides a practical demonstration of how tree balance affects search behavior and performance.
 
 ---
-
 # 17. Spatial Indexing & Geohash
 
 To quickly locate nearby warehouses without scanning the entire network, the project implements spatial indexing under `domain.algorithm.geoHash`.
@@ -703,18 +702,16 @@ To quickly locate nearby warehouses without scanning the entire network, the pro
 (Latitude, Longitude) ──► Base-32 Geohash ──► Spatial Bucket
 ```
 
-_ encodeGeoHash: Encodes latitude and longitude into a Base-32 Geohash string up to a configurable precision (1..12) using bit interleaving.
+The implementation includes:
 
-_ decodeGeoHash: Decodes a Geohash string back into a BoundingBox (minLat, maxLat, minLon, maxLon) with helper properties for center coordinates, height, and width.
+- `encodeGeoHash`: Encodes latitude and longitude into a Base-32 Geohash string up to a configurable precision (`1..12`) using bit interleaving.
+- `decodeGeoHash`: Decodes a Geohash string back into a `BoundingBox` (`minLat`, `maxLat`, `minLon`, `maxLon`) with helper properties for center coordinates, height, and width.
+- `getNeighbors`: Computes the 8 surrounding grid cells (`NeighboringBoxes`: `north`, `south`, `east`, `west`, `northEast`, `northWest`, `southEast`, `southWest`) while handling latitude clamping and longitude wrapping.
+- `WarehouseSpatialIndex`: Groups warehouses by Geohash prefix in a `HashMap` and queries the target cell plus its 8 neighbors in `findNearbyWarehouses(...)`.
 
-_ getNeighbors: Computes the 8 surrounding grid cells (NeighboringBoxes: north, south, east, west, northEast, northWest, southEast, southWest) while handling latitude clamping and longitude wrapping.
+---
 
-_ WarehouseSpatialIndex: Groups warehouses by Geohash prefix in a HashMap and queries the target cell plus its 8 neighbors in findNearbyWarehouses(...).
-
-
---- 
-
-#18.  Greedy Fleet Dispatch
+# 18. Greedy Fleet Dispatch
 
 The project also implements a **Greedy Set-Covering approach** for fleet dispatch.
 
@@ -740,9 +737,9 @@ Repeat
 
 The project separates the preparation of greedy input from the dispatch algorithm through:
 
-* `GetGreedyDispatchDataUseCase`
-* `VehicleCoverageMapper`
-* `GreedyFleetDispatcher`
+- `GetGreedyDispatchDataUseCase`
+- `VehicleCoverageMapper`
+- `GreedyFleetDispatcher`
 
 This keeps data preparation and optimization logic independently testable.
 
