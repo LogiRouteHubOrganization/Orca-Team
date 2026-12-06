@@ -700,7 +700,7 @@ This provides a practical demonstration of how tree balance affects search behav
 To quickly locate nearby warehouses without scanning the entire network, the project implements spatial indexing under `domain.algorithm.geoHash`.
 
 ```text
-(Latitude, Longitude) ──► Base-32 Geohash ──► Spatial Bucket
+(Latitude, Longitude) ──► Base-32 Geohash ──► Spatial Bucket 
 
 encodeGeoHash: Encodes latitude and longitude into a Base-32 Geohash string up to a configurable precision (1..12) using bit interleaving.
 
@@ -710,7 +710,7 @@ getNeighbors: Computes the 8 surrounding grid cells (NeighboringBoxes: north, so
 
 WarehouseSpatialIndex: Groups warehouses by Geohash prefix in a HashMap and queries the target cell plus its 8 neighbors in findNearbyWarehouses(...).
 
----
+```
 
 #18.  Greedy Fleet Dispatch
 
@@ -812,6 +812,24 @@ The project includes dedicated validation suites for major components, including
 These validation classes provide scenario-based checks for the implemented algorithms and design patterns.
 
 ---
+
+# 21. Architectural Testing (Konsist)
+
+To enforce structural boundaries and naming conventions automatically, the project uses **Konsist** with **JUnit 5** in `CleanArchitectureTest`.
+
+```text
+Source Code ──► Konsist Rules (JUnit 5) ──► Pass / Fail Architectural Check
+```
+* Layer Dependency Isolation: Ensures domain (..domain..) has no dependency on data (..data..), while data may depend on domain.
+
+* Domain Dependency Purity: Ensures domain imports only domain.*, kotlin*, and java* packages, preventing third-party library leaks into core business logic.
+
+* Use Case Conventions: Verifies that classes in ..domain.usecase.. end with UseCase and expose a public operator fun invoke(...).
+
+* Validator Naming Conventions: Verifies that top-level classes in ..domain.validator.. end with Validator.
+
+* Remote DTO Contracts: Verifies that classes in ..data.remote.dto.. end with Dto and are annotated with @Serializable.
+
 
 #  Current Architecture
 
