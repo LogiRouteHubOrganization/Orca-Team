@@ -712,6 +712,7 @@ _ getNeighbors: Computes the 8 surrounding grid cells (NeighboringBoxes: north, 
 _ WarehouseSpatialIndex: Groups warehouses by Geohash prefix in a HashMap and queries the target cell plus its 8 neighbors in findNearbyWarehouses(...).
 
 
+--- 
 
 #18.  Greedy Fleet Dispatch
 
