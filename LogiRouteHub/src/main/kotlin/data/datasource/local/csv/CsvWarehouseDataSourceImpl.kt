@@ -1,102 +1,98 @@
+
 package data.datasource.local.csv
 
 import data.dataholder.WarehouseRaw
 import data.datasource.local.LocalWarehouseDataSource
 import data.exception.local.LocalDataException
 import data.parser.WarehouseParser
-import data.validation.LocalDataSourceValidator
+import dispatcher.AppDispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class CsvWarehouseDataSourceImpl(
     private val warehouseFile: File,
     private val warehouseParser: WarehouseParser,
-    private val localDataSourceValidator: LocalDataSourceValidator
+    private val csvFileLoader: CsvFileLoader,
+    private val appDispatchers: AppDispatchers
 ) : LocalWarehouseDataSource {
 
-    private val headerLineCount = 1
+    private companion object {
+        const val HEADER_LINE_COUNT = 1
+        const val CSV_HEADER =
+            "id,name,regional_zone,latitude,longitude"
+    }
 
-    override fun loadWarehouses(): List<WarehouseRaw> {
-        localDataSourceValidator.validate(warehouseFile)
-
-        val warehouseRows = warehouseFile.readLines()
-
-        if (warehouseRows.size <= headerLineCount) {
-            throw LocalDataException(
-                "CSV file contains no data rows: ${warehouseFile.name}"
-            )
+    override suspend fun loadWarehouses(): List<WarehouseRaw> =
+        withContext(appDispatchers.io) {
+            loadWarehousesFromCsv()
         }
 
-        val dataRows = warehouseRows.drop(headerLineCount)
-
-        return dataRows.mapNotNull { row ->
-            warehouseParser.parseWarehouseRow(row)
+    override suspend fun addWarehouse(warehouse: WarehouseRaw) {
+        withContext(appDispatchers.io) {
+            val warehouses = loadWarehousesFromCsv().toMutableList()
+            warehouses.add(warehouse)
+            writeWarehousesToCsv(warehouses)
         }
     }
 
-    override fun addWarehouse(
-        warehouse: WarehouseRaw
-    ) {
-        val warehouses = loadWarehouses().toMutableList()
+    override suspend fun updateWarehouse(warehouse: WarehouseRaw) {
+        withContext(appDispatchers.io) {
+            val warehouses = loadWarehousesFromCsv().toMutableList()
 
-        warehouses.add(warehouse)
+            val index = warehouses.indexOfFirst {
+                it.warehouseId == warehouse.warehouseId
+            }
 
-        writeWarehouses(warehouses)
+            if (index == -1) {
+                throw LocalDataException(
+                    "Warehouse not found: ${warehouse.warehouseId}"
+                )
+            }
+
+            warehouses[index] = warehouse
+            writeWarehousesToCsv(warehouses)
+        }
     }
 
-    override fun updateWarehouse(
-        warehouse: WarehouseRaw
-    ) {
-        val warehouses = loadWarehouses().toMutableList()
+    override suspend fun deleteWarehouse(warehouseId: String) {
+        withContext(appDispatchers.io) {
+            val warehouses = loadWarehousesFromCsv().toMutableList()
 
-        val index = warehouses.indexOfFirst {
-            it.warehouseId == warehouse.warehouseId
+            val removed = warehouses.removeIf {
+                it.warehouseId == warehouseId
+            }
+
+            if (!removed) {
+                throw LocalDataException(
+                    "Warehouse not found: $warehouseId"
+                )
+            }
+
+            writeWarehousesToCsv(warehouses)
         }
-
-        if (index == -1) {
-            throw LocalDataException(
-                "Warehouse not found: ${warehouse.warehouseId}"
-            )
-        }
-
-        warehouses[index] = warehouse
-
-        writeWarehouses(warehouses)
     }
 
-    override fun deleteWarehouse(
-        warehouseId: String
-    ) {
-        val warehouses = loadWarehouses().toMutableList()
-
-        val removed = warehouses.removeIf { it.warehouseId == warehouseId }
-
-        if (!removed) {
-            throw LocalDataException(
-                "Warehouse not found: $warehouseId"
-            )
-        }
-
-        writeWarehouses(warehouses)
-    }
-
-    override fun replaceWarehouses(
+    override suspend fun replaceWarehouses(
         warehouses: List<WarehouseRaw>
     ) {
-        writeWarehouses(warehouses)
+        withContext(appDispatchers.io) {
+            writeWarehousesToCsv(warehouses)
+        }
     }
 
-    private fun writeWarehouses(
-        warehouses: List<WarehouseRaw>
-    ) {
-        val header = "id,name,regional_zone,latitude,longitude"
-
-        val rows = warehouses.map(
-            warehouseParser::toCsvRow
+    private fun loadWarehousesFromCsv(): List<WarehouseRaw> =
+        csvFileLoader.load(
+            file = warehouseFile,
+            parseRow = warehouseParser::parseWarehouseRow,
+            headerLineCount = HEADER_LINE_COUNT
         )
 
+    private fun writeWarehousesToCsv(
+        warehouses: List<WarehouseRaw>
+    ) {
         val content = buildList {
-            add(header)
-            addAll(rows)
+            add(CSV_HEADER)
+            addAll(warehouses.map(warehouseParser::toCsvRow))
         }.joinToString(System.lineSeparator())
 
         warehouseFile.writeText(content)

@@ -1,103 +1,106 @@
+
 package data.datasource.local.csv
 
 import data.dataholder.LogisticsPackageRaw
 import data.datasource.local.LocalPackageDataSource
 import data.exception.local.LocalDataException
 import data.parser.PackageParser
-import data.validation.LocalDataSourceValidator
+import dispatcher.AppDispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class CsvPackageDataSourceImpl(
     private val packageFile: File,
     private val packageParser: PackageParser,
-    private val localDataSourceValidator: LocalDataSourceValidator
+    private val csvFileLoader: CsvFileLoader,
+    private val appDispatchers: AppDispatchers
 ) : LocalPackageDataSource {
 
-    private val headerLineCount = 1
-
-    override fun loadPackages(): List<LogisticsPackageRaw> {
-        localDataSourceValidator.validate(packageFile)
-
-        val packageRows = packageFile.readLines()
-
-        if (packageRows.size <= headerLineCount) {
-            throw LocalDataException(
-                "CSV file contains no data rows: ${packageFile.name}"
-            )
-        }
-
-        val dataRows = packageRows.drop(headerLineCount)
-
-        return dataRows.mapNotNull { row ->
-            packageParser.parsePackageRow(row)
-        }
+    private companion object {
+        const val HEADER_LINE_COUNT = 1
+        const val CSV_HEADER =
+            "id,weight,originHubId,destinationHubId,priority"
     }
 
-    override fun addPackage(
+    override suspend fun loadPackages(): List<LogisticsPackageRaw> =
+        withContext(appDispatchers.io) {
+            loadPackagesFromCsv()
+        }
+
+    override suspend fun addPackage(
         logisticsPackage: LogisticsPackageRaw
     ) {
-        val packages = loadPackages().toMutableList()
+        withContext(appDispatchers.io) {
+            val packages = loadPackagesFromCsv().toMutableList()
 
-        packages.add(logisticsPackage)
+            packages.add(logisticsPackage)
 
-        writePackages(packages)
+            writePackagesToCsv(packages)
+        }
     }
 
-    override fun updatePackage(
+    override suspend fun updatePackage(
         logisticsPackage: LogisticsPackageRaw
     ) {
-        val packages = loadPackages().toMutableList()
+        withContext(appDispatchers.io) {
+            val packages = loadPackagesFromCsv().toMutableList()
 
-        val index = packages.indexOfFirst {
-            it.packageId == logisticsPackage.packageId
+            val index = packages.indexOfFirst {
+                it.packageId == logisticsPackage.packageId
+            }
+
+            if (index == -1) {
+                throw LocalDataException(
+                    "Package not found: ${logisticsPackage.packageId}"
+                )
+            }
+
+            packages[index] = logisticsPackage
+
+            writePackagesToCsv(packages)
         }
-
-        if (index == -1) {
-            throw LocalDataException(
-                "Package not found: ${logisticsPackage.packageId}"
-            )
-        }
-
-        packages[index] = logisticsPackage
-
-        writePackages(packages)
     }
 
-    override fun deletePackage(
-        packageId: String
-    ) {
-        val packages = loadPackages().toMutableList()
+    override suspend fun deletePackage(packageId: String) {
+        withContext(appDispatchers.io) {
+            val packages = loadPackagesFromCsv().toMutableList()
 
-        val removed = packages.removeIf {
-            it.packageId == packageId
+            val removed = packages.removeIf {
+                it.packageId == packageId
+            }
+
+            if (!removed) {
+                throw LocalDataException(
+                    "Package not found: $packageId"
+                )
+            }
+
+            writePackagesToCsv(packages)
         }
-
-        if (!removed) {
-            throw LocalDataException(
-                "Package not found: $packageId"
-            )
-        }
-
-        writePackages(packages)
     }
 
-    override fun replacePackages(
+    override suspend fun replacePackages(
         packages: List<LogisticsPackageRaw>
     ) {
-        writePackages(packages)
+        withContext(appDispatchers.io) {
+            writePackagesToCsv(packages)
+        }
     }
 
-    private fun writePackages(
-        packages: List<LogisticsPackageRaw>
-    ) {
-        val header = "id,weight,originHubId,destinationHubId,priority"
-
-        val rows = packages.map(
-            packageParser::toCsvRow
+    private fun loadPackagesFromCsv(): List<LogisticsPackageRaw> =
+        csvFileLoader.load(
+            file = packageFile,
+            parseRow = packageParser::parsePackageRow,
+            headerLineCount = HEADER_LINE_COUNT
         )
 
+    private fun writePackagesToCsv(
+        packages: List<LogisticsPackageRaw>
+    ) {
+        val rows = packages.map(packageParser::toCsvRow)
+
         val content = buildList {
-            add(header)
+            add(CSV_HEADER)
             addAll(rows)
         }.joinToString(System.lineSeparator())
 

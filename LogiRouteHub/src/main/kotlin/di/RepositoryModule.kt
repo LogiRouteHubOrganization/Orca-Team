@@ -1,24 +1,23 @@
+
 package di
 
 import data.datasource.local.LocalPackageDataSource
 import data.datasource.local.LocalRouteDataSource
 import data.datasource.local.LocalVehicleDataSource
 import data.datasource.local.LocalWarehouseDataSource
+import data.datasource.local.csv.CsvFileLoader
 import data.datasource.local.csv.CsvPackageDataSourceImpl
 import data.datasource.local.csv.CsvRouteDataSourceImpl
 import data.datasource.local.csv.CsvVehicleDataSourceImpl
 import data.datasource.local.csv.CsvWarehouseDataSourceImpl
-
 import data.mapper.PackageMapper
 import data.mapper.RouteMapper
 import data.mapper.VehicleMapper
 import data.mapper.WarehouseMapper
-
 import data.parser.FleetParser
 import data.parser.PackageParser
 import data.parser.RouteParser
 import data.parser.WarehouseParser
-
 import data.datasource.remote.RemotePackageDataSource
 import data.datasource.remote.RemoteRouteDataSource
 import data.datasource.remote.RemoteVehicleDataSource
@@ -27,18 +26,16 @@ import data.datasource.remote.supabase.SupabasePackageDataSourceImpl
 import data.datasource.remote.supabase.SupabaseRouteDataSourceImpl
 import data.datasource.remote.supabase.SupabaseVehicleDataSourceImpl
 import data.datasource.remote.supabase.SupabaseWarehouseDataSourceImpl
-
 import data.repository.PackageRepositoryImpl
 import data.repository.RouteRepositoryImpl
 import data.repository.VehicleRepositoryImpl
 import data.repository.WarehouseRepositoryImpl
-
 import data.validation.LocalDataSourceValidator
-
 import domain.repository.PackageRepository
 import domain.repository.RouteRepository
 import domain.repository.VehicleRepository
 import domain.repository.WarehouseRepository
+import data.remote.ratelimit.RateLimiter
 
 import org.koin.dsl.module
 
@@ -56,16 +53,21 @@ private const val ROUTES_FILE_PATH =
 private const val FLEET_FILE_PATH =
     "src/main/resources/fleet.csv"
 
-
 val repositoryModule = module {
 
-    // Local validation
+
     single {
         LocalDataSourceValidator()
     }
 
 
-    // Parsers
+    single {
+        CsvFileLoader(
+            validator = get()
+        )
+    }
+
+
     single {
         PackageParser()
     }
@@ -82,8 +84,6 @@ val repositoryModule = module {
         FleetParser()
     }
 
-
-    // Mappers
     single {
         PackageMapper()
     }
@@ -100,13 +100,13 @@ val repositoryModule = module {
         VehicleMapper()
     }
 
-
     // Local Data Sources
     single<LocalWarehouseDataSource> {
         CsvWarehouseDataSourceImpl(
             warehouseFile = File(WAREHOUSES_FILE_PATH),
             warehouseParser = get(),
-            localDataSourceValidator = get()
+            csvFileLoader = get(),
+            appDispatchers = get()
         )
     }
 
@@ -114,7 +114,8 @@ val repositoryModule = module {
         CsvPackageDataSourceImpl(
             packageFile = File(PACKAGES_FILE_PATH),
             packageParser = get(),
-            localDataSourceValidator = get()
+            csvFileLoader = get(),
+            appDispatchers = get()
         )
     }
 
@@ -122,7 +123,8 @@ val repositoryModule = module {
         CsvVehicleDataSourceImpl(
             vehicleFile = File(FLEET_FILE_PATH),
             fleetParser = get(),
-            localDataSourceValidator = get()
+            csvFileLoader = get(),
+            appDispatchers = get()
         )
     }
 
@@ -130,41 +132,52 @@ val repositoryModule = module {
         CsvRouteDataSourceImpl(
             routeFile = File(ROUTES_FILE_PATH),
             routeParser = get(),
-            localDataSourceValidator = get()
+            csvFileLoader = get(),
+            appDispatchers = get()
         )
     }
 
 
-    // Remote Data Sources
     single<RemoteWarehouseDataSource> {
         SupabaseWarehouseDataSourceImpl(
             client = get(),
-            retryTemplate = get()
+            retryTemplate = get(),
+            circuitBreaker = get(),
+            appDispatchers = get(),
+            rateLimiter = get()
         )
     }
 
     single<RemotePackageDataSource> {
         SupabasePackageDataSourceImpl(
             client = get(),
-            retryTemplate = get()
+            retryTemplate = get(),
+            circuitBreaker = get(),
+            appDispatchers = get(),
+            rateLimiter = get()
         )
     }
 
     single<RemoteVehicleDataSource> {
         SupabaseVehicleDataSourceImpl(
             client = get(),
-            retryTemplate = get()
+            retryTemplate = get(),
+            circuitBreaker = get(),
+            appDispatchers = get(),
+            rateLimiter = get()
         )
     }
 
     single<RemoteRouteDataSource> {
         SupabaseRouteDataSourceImpl(
             client = get(),
-            retryTemplate = get()
+            retryTemplate = get(),
+            circuitBreaker = get(),
+            appDispatchers = get(),
+            rateLimiter = get()
         )
     }
 
-    // Repositories
     single<WarehouseRepository> {
         WarehouseRepositoryImpl(
             warehouseDataSource = get(),

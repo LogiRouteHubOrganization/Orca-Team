@@ -695,7 +695,24 @@ This provides a practical demonstration of how tree balance affects search behav
 
 ---
 
-# 17.  Greedy Fleet Dispatch
+# 17. Spatial Indexing & Geohash
+
+To quickly locate nearby warehouses without scanning the entire network, the project implements spatial indexing under `domain.algorithm.geoHash`.
+
+```text
+(Latitude, Longitude) ──► Base-32 Geohash ──► Spatial Bucket
+
+encodeGeoHash: Encodes latitude and longitude into a Base-32 Geohash string up to a configurable precision (1..12) using bit interleaving.
+
+decodeGeoHash: Decodes a Geohash string back into a BoundingBox (minLat, maxLat, minLon, maxLon) with helper properties for center coordinates, height, and width.
+
+getNeighbors: Computes the 8 surrounding grid cells (NeighboringBoxes: north, south, east, west, northEast, northWest, southEast, southWest) while handling latitude clamping and longitude wrapping.
+
+WarehouseSpatialIndex: Groups warehouses by Geohash prefix in a HashMap and queries the target cell plus its 8 neighbors in findNearbyWarehouses(...).
+
+---
+
+#18.  Greedy Fleet Dispatch
 
 The project also implements a **Greedy Set-Covering approach** for fleet dispatch.
 
@@ -729,7 +746,7 @@ This keeps data preparation and optimization logic independently testable.
 
 ---
 
-# 18.  Command Pattern
+# 19.  Command Pattern
 
 The project also introduces the **Command Pattern** for dispatch-related operations.
 
@@ -779,7 +796,7 @@ This keeps command execution history separate from the commands themselves.
 
 ---
 
-# 19.  Validation & Algorithm Verification
+# 20.  Validation & Algorithm Verification
 
 The project includes dedicated validation suites for major components, including:
 

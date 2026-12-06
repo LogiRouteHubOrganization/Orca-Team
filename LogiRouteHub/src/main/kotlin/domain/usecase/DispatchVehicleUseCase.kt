@@ -6,6 +6,9 @@ import domain.model.Package
 import domain.model.request.DispatchVehicleRequest
 import domain.repository.VehicleRepository
 import domain.repository.WarehouseRepository
+import domain.extension.runCatchingCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 class DispatchVehicleUseCase(
     private val vehicleRepository: VehicleRepository,
@@ -15,11 +18,18 @@ class DispatchVehicleUseCase(
 
     suspend operator fun invoke(
         input: DispatchVehicleRequest
-    ): Result<List<Package>> = runCatching {
+    ): Result<List<Package>> = runCatchingCancellable {
 
-        val vehicle = vehicleRepository.findById(input.vehicleId).getOrThrow() ?: return@runCatching emptyList()
+        val (vehicle, warehouse) = coroutineScope {
+            val vehicleDeferred = async { vehicleRepository.findById(input.vehicleId).getOrThrow() }
+            val warehouseDeferred = async { warehouseRepository.findById(input.warehouseId).getOrThrow() }
 
-        val warehouse = warehouseRepository.findById(input.warehouseId).getOrThrow() ?: return@runCatching emptyList()
+            Pair(vehicleDeferred.await(), warehouseDeferred.await())
+        }
+
+        if (vehicle == null || warehouse == null) {
+            return@runCatchingCancellable emptyList()
+        }
 
         val supportedPriorities = setOf("URGENT", "STANDARD", "LOW")
 
@@ -31,12 +41,11 @@ class DispatchVehicleUseCase(
 
         val availableCapacity = vehicle.maxCapacityKg - vehicle.calculateTotalLoadedWeightKg()
 
-        // Select the optimal cargo using the Knapsack algorithm
         val packagesToDispatch = optimizeCargoByWeightUseCase.optimize(
             packages = warehouse.cargoQueue,
             capacityKg = availableCapacity
         )
-        // Dispatch selected packages through the dispatch pipeline
+
         packagesToDispatch.forEach { logisticsPackage ->
 
             val dispatchProcessor = when (logisticsPackage.priority) {

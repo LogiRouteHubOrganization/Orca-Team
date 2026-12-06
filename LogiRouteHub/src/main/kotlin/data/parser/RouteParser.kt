@@ -1,177 +1,91 @@
+
 package data.parser
 
 import data.dataholder.RouteRaw
 
 class RouteParser {
 
-    private val csvSeparator = ","
-    private val expectedColumnCount = 5
-    private val routeIdColumnIndex = 0
-    private val originHubIdColumnIndex = 1
-    private val destinationHubIdColumnIndex = 2
-    private val distanceColumnIndex = 3
-    private val delayColumnIndex = 4
-    private val requiredIdDigits = 6
+    private companion object {
+        const val CSV_SEPARATOR = ","
+        const val EXPECTED_COLUMN_COUNT = 5
+        const val ROUTE_ID_INDEX = 0
+        const val ORIGIN_HUB_ID_INDEX = 1
+        const val DESTINATION_HUB_ID_INDEX = 2
+        const val DISTANCE_INDEX = 3
+        const val DELAY_INDEX = 4
+    }
 
     fun parseRouteRow(
-        row: String,
-        rowNumber: Int
-    ): RouteRaw? {
+        row: String
+    ): CsvRowParseResult<RouteRaw> {
+        val values = row.split(CSV_SEPARATOR).map(String::trim)
 
-        if (row.isBlank()) return null
-
-        val values = getRouteValues(row)
-
-        if (!hasValidColumnCount(values, rowNumber)) return null
-
-        if (!hasNoEmptyValues(values, rowNumber)) return null
-
-        return createRouteRaw(
-            values,
-            rowNumber
-        )
-    }
-
-    private fun getRouteValues(
-        line: String
-    ): List<String> {
-        return line
-            .split(csvSeparator).map { value ->
-                value.trim()
-            }
-    }
-
-    private fun hasValidColumnCount(
-        values: List<String>,
-        rowNumber: Int
-    ): Boolean {
-
-        if (values.size != expectedColumnCount) {
-            println(
-                "Warning: Row ${rowNumber + 1} " +
-                        "has wrong number of columns"
-            )
-            return false
+        if (values.size != EXPECTED_COLUMN_COUNT) {
+            return CsvRowParseResult.Failure(
+                "Expected $EXPECTED_COLUMN_COUNT columns, " + "but found ${values.size}.")
         }
 
-        return true
-    }
+        if (values.any(String::isBlank)) {
+            return CsvRowParseResult.Failure("Route row contains an empty value.")
+        }
+        val routeId = IdentifierNormalizer.normalize(values[ROUTE_ID_INDEX])
+        val originHubId = IdentifierNormalizer.normalize(values[ORIGIN_HUB_ID_INDEX])
+        val destinationHubId = IdentifierNormalizer.normalize(values[DESTINATION_HUB_ID_INDEX])
 
-    private fun hasNoEmptyValues(
-        values: List<String>,
-        rowNumber: Int
-    ): Boolean {
-
-        if (values.any { value -> value.isEmpty() }) {
-            println(
-                "Warning: Row ${rowNumber + 1} " +
-                        "contains an empty value"
-            )
-            return false
+        val distanceResult = parseDistanceKm(values[DISTANCE_INDEX])
+        if (distanceResult is CsvRowParseResult.Failure) {
+            return distanceResult
         }
 
-        return true
-    }
+        val distanceKm = (distanceResult as CsvRowParseResult.Success).value
+        val delayResult = parseTypicalDelayMin(values[DELAY_INDEX])
+        if (delayResult is CsvRowParseResult.Failure) {
+            return delayResult
+        }
 
-    private fun createRouteRaw(
-        values: List<String>,
-        rowNumber: Int
-    ): RouteRaw? {
-
-        val distanceKm = parseDistanceKm(
-            values[distanceColumnIndex],
-            rowNumber
-        )
-        if (distanceKm == null) return null
-        val typicalDelayMin = parseTypicalDelayMin(
-            values[delayColumnIndex], rowNumber
-        )
-        if (typicalDelayMin == null) return null
-
-        return RouteRaw(
-            routeId = normalizeIdentifier(
-                values[routeIdColumnIndex]
-            ),
-            originHubId = normalizeIdentifier(
-                values[originHubIdColumnIndex]
-            ),
-            destinationHubId = normalizeIdentifier(
-                values[destinationHubIdColumnIndex]
-            ),
-            distanceKm = distanceKm,
-            typicalDelayMin = typicalDelayMin
+        val typicalDelayMin = (delayResult as CsvRowParseResult.Success).value
+        return CsvRowParseResult.Success(
+            RouteRaw(
+                routeId = routeId,
+                originHubId = originHubId,
+                destinationHubId = destinationHubId,
+                distanceKm = distanceKm,
+                typicalDelayMin = typicalDelayMin
+            )
         )
     }
 
     private fun parseDistanceKm(
-        distance: String,
-        rowNumber: Int
-    ): Double? {
+        value: String
+    ): CsvRowParseResult<Double> {
+        val distance = value.toDoubleOrNull()
 
-        val distanceKm = distance.trim().toDoubleOrNull()
-
-        if (distanceKm == null || distanceKm <= 0) {
-            println(
-                "Warning: Row ${rowNumber + 1} " +
-                        "has invalid distance"
+        if (distance == null || !distance.isFinite() || distance <= 0.0) {
+            return CsvRowParseResult.Failure(
+                "Distance must be a finite positive number."
             )
-            return null
         }
 
-        return distanceKm
+        return CsvRowParseResult.Success(distance)
     }
 
     private fun parseTypicalDelayMin(
-        delay: String,
-        rowNumber: Int
-    ): Int? {
+        value: String
+    ): CsvRowParseResult<Int> {
+        val delay = value.toIntOrNull()
 
-        val typicalDelayMin = delay.trim().toIntOrNull()
-
-        if (typicalDelayMin == null || typicalDelayMin < 0) {
-            println(
-                "Warning: Row ${rowNumber + 1} " +
-                        "has invalid delay"
-            )
-            return null
+        if (delay == null || delay < 0) {
+            return CsvRowParseResult.Failure("Typical delay must be a non-negative integer.")
         }
-
-        return typicalDelayMin
+        return CsvRowParseResult.Success(delay)
     }
 
-    private fun normalizeIdentifier(
-        identifier: String
-    ): String {
-
-        val normalizedIdentifier = identifier.trim().uppercase()
-
-        val identifierParts = normalizedIdentifier.split("-")
-
-        if (identifierParts.size != 2) {
-            return normalizedIdentifier
-        }
-
-        val prefix = identifierParts[0]
-        val numericPart = identifierParts[1]
-
-        if (numericPart.toIntOrNull() == null) {
-            return normalizedIdentifier
-        }
-
-        val normalizedNumericPart = numericPart.padStart(
-            length = requiredIdDigits,
-            padChar = '0'
-        )
-
-        return "$prefix-$normalizedNumericPart"
-    }
-    fun toCsvRow(route: RouteRaw): String {
-        return listOf(
+    fun toCsvRow(route: RouteRaw): String =
+        listOf(
             route.routeId,
             route.originHubId,
             route.destinationHubId,
             route.distanceKm,
             route.typicalDelayMin
-        ).joinToString(csvSeparator)
-    }
+        ).joinToString(CSV_SEPARATOR)
 }

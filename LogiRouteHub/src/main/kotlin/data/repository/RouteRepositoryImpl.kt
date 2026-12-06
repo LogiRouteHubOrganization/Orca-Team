@@ -1,11 +1,12 @@
+
 package data.repository
 
 import data.datasource.local.LocalRouteDataSource
-import data.exception.local.LocalDataException
-import data.exception.local.toDomainException
-import data.exception.remote.toDomainException
-import data.mapper.RouteMapper
 import data.datasource.remote.RemoteRouteDataSource
+import data.extension.mapLocalDataException
+import data.extension.mapRepositoryException
+import data.extension.runCatchingCancellable
+import data.mapper.RouteMapper
 import data.remote.mapper.toCreateDto
 import data.remote.mapper.toRaw
 import data.remote.mapper.toUpdateDto
@@ -22,22 +23,25 @@ class RouteRepositoryImpl(
     private val warehouseRepository: WarehouseRepository
 ) : RouteRepository {
 
+
+    private companion object {
+        const val INDEX_NOT_FOUND = -1
+    }
+
     private val routes = mutableListOf<Route>()
     private var isLoaded = false
 
     override suspend fun findById(
         routeId: String
     ): Result<Route?> =
-        runCatching {
+        runCatchingCancellable {
             loadLocalRoutes()
 
-            routes.find { route ->
-                route.id == routeId
-            }
+            routes.find { route -> route.id == routeId }
         }.mapLocalDataException()
 
     override suspend fun findAll(): Result<List<Route>> =
-        runCatching {
+        runCatchingCancellable {
             loadLocalRoutes()
 
             routes.toList()
@@ -46,7 +50,7 @@ class RouteRepositoryImpl(
     override suspend fun add(
         route: Route
     ): Result<Route> =
-        runCatching {
+        runCatchingCancellable {
             loadLocalRoutes()
 
             val createdDto = routeRemoteDataSource.createRoute(
@@ -82,30 +86,37 @@ class RouteRepositoryImpl(
 
             createdRoute
         }.mapRepositoryException(
+            resourceType = "Route",
             resourceId = route.id
         )
 
     override suspend fun update(
         routeId: String,
         updateModel: RouteUpdateModel
-    ): Result<Route> = runCatching {
+    ): Result<Route> = runCatchingCancellable {
         loadLocalRoutes()
 
         val previousRoute = routes.find { it.id == routeId }
             ?: throw ResourceNotFoundException.RouteNotFound(routeId)
 
-        val updatedRaw = routeRemoteDataSource.updateRoute(
-            id = routeId,
-            routeRequest = updateModel.toUpdateDto()
+        val updatedRaw = routeRemoteDataSource.updateRoute(id = routeId, routeRequest = updateModel.toUpdateDto()
         ).toRaw()
 
         routeDataSource.updateRoute(updatedRaw)
 
-        val originWarehouse = warehouseRepository.findById(updatedRaw.originHubId).getOrThrow()
-            ?: throw ResourceNotFoundException.WarehouseNotFound(updatedRaw.originHubId)
+        val originWarehouse = warehouseRepository
+            .findById(updatedRaw.originHubId)
+            .getOrThrow()
+            ?: throw ResourceNotFoundException.WarehouseNotFound(
+                updatedRaw.originHubId
+            )
 
-        val destinationWarehouse = warehouseRepository.findById(updatedRaw.destinationHubId).getOrThrow()
-            ?: throw ResourceNotFoundException.WarehouseNotFound(updatedRaw.destinationHubId)
+        val destinationWarehouse = warehouseRepository
+            .findById(updatedRaw.destinationHubId)
+            .getOrThrow()
+            ?: throw ResourceNotFoundException.WarehouseNotFound(
+                updatedRaw.destinationHubId
+            )
 
         val updatedRoute = routeMapper.mapToDomainModel(
             rawRoute = updatedRaw,
@@ -114,24 +125,20 @@ class RouteRepositoryImpl(
         )
 
         updateRouteRelations(previousRoute = previousRoute, updatedRoute = updatedRoute)
-
         routes.replaceAll { if (it.id == routeId) updatedRoute else it }
-        updatedRoute
-    }.mapRepositoryException(resourceId = routeId)
+
+        updatedRoute }.mapRepositoryException(resourceType = "Route", resourceId = routeId)
 
     override suspend fun delete(
         routeId: String
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = runCatchingCancellable {
         loadLocalRoutes()
 
         val route = routes.find { currentRoute ->
             currentRoute.id == routeId
-        } ?: throw ResourceNotFoundException.RouteNotFound(
-            routeId
-        )
+        } ?: throw ResourceNotFoundException.RouteNotFound(routeId)
 
         routeRemoteDataSource.deleteRoute(routeId)
-
         routeDataSource.deleteRoute(routeId)
 
         route.originWarehouse.removeRoute(route)
@@ -139,11 +146,12 @@ class RouteRepositoryImpl(
 
         Unit
     }.mapRepositoryException(
+        resourceType = "Route",
         resourceId = routeId
     )
 
     override suspend fun refresh(): Result<Unit> =
-        runCatching {
+        runCatchingCancellable {
             val remoteRoutes = routeRemoteDataSource.getAllRoutes()
 
             val localRoutes = remoteRoutes.map { routeDto ->
@@ -151,14 +159,12 @@ class RouteRepositoryImpl(
             }
 
             routeDataSource.replaceRoutes(localRoutes)
-        }.recoverCatching { exception ->
-            throw exception.toDomainException(
-                resourceType = "Route"
-            )
-        }
+        }.mapRepositoryException(
+            resourceType = "Route"
+        )
 
     override suspend fun initializeOutgoingRoutes(): Result<Unit> =
-        runCatching {
+        runCatchingCancellable {
             loadLocalRoutes()
         }.mapLocalDataException()
 
@@ -166,14 +172,11 @@ class RouteRepositoryImpl(
         if (isLoaded) {
             return
         }
-
         val rawRoutes = routeDataSource.loadRoutes()
 
         rawRoutes.forEach { rawRoute ->
-
             val originWarehouse = warehouseRepository
-                .findById(rawRoute.originHubId)
-                .getOrThrow()
+                .findById(rawRoute.originHubId).getOrThrow()
 
             if (originWarehouse == null) {
                 println(
@@ -183,10 +186,8 @@ class RouteRepositoryImpl(
                 )
                 return@forEach
             }
-
             val destinationWarehouse = warehouseRepository
-                .findById(rawRoute.destinationHubId)
-                .getOrThrow()
+                .findById(rawRoute.destinationHubId).getOrThrow()
 
             if (destinationWarehouse == null) {
                 println(
@@ -202,11 +203,9 @@ class RouteRepositoryImpl(
                 originWarehouse = originWarehouse,
                 destinationWarehouse = destinationWarehouse
             )
-
             routes.add(route)
             originWarehouse.addRoute(route)
         }
-
         isLoaded = true
     }
 
@@ -214,11 +213,9 @@ class RouteRepositoryImpl(
         previousRoute: Route,
         updatedRoute: Route
     ) {
-        val previousOriginWarehouse =
-            previousRoute.originWarehouse
+        val previousOriginWarehouse = previousRoute.originWarehouse
 
-        val newOriginWarehouse =
-            updatedRoute.originWarehouse
+        val newOriginWarehouse = updatedRoute.originWarehouse
 
         if (previousOriginWarehouse.id == newOriginWarehouse.id) {
 
@@ -228,44 +225,16 @@ class RouteRepositoryImpl(
                         route.id == previousRoute.id
                     }
 
-            if (routeIndex != -1) {
+            if (routeIndex != INDEX_NOT_FOUND) {
                 previousOriginWarehouse.updateRouteAtIndex(
                     routeIndex,
                     updatedRoute
                 )
             }
-
             return
         }
-
         previousOriginWarehouse.removeRoute(previousRoute)
         newOriginWarehouse.addRoute(updatedRoute)
     }
-
-    private fun <T> Result<T>.mapLocalDataException(): Result<T> {
-        return recoverCatching { throwable ->
-            throw when (throwable) {
-                is LocalDataException ->
-                    throwable.toDomainException()
-
-                else -> throwable
-            }
-        }
-    }
-
-    private fun <T> Result<T>.mapRepositoryException(
-        resourceId: String
-    ): Result<T> {
-        return recoverCatching { exception ->
-            throw when (exception) {
-                is LocalDataException -> exception.toDomainException()
-
-                else ->
-                    exception.toDomainException(
-                        resourceType = "Route",
-                        resourceId = resourceId
-                    )
-            }
-        }
-    }
 }
+

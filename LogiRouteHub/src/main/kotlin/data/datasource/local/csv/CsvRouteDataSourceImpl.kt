@@ -1,101 +1,96 @@
+
 package data.datasource.local.csv
 
 import data.dataholder.RouteRaw
 import data.datasource.local.LocalRouteDataSource
 import data.exception.local.LocalDataException
 import data.parser.RouteParser
-import data.validation.LocalDataSourceValidator
+import dispatcher.AppDispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class CsvRouteDataSourceImpl(
     private val routeFile: File,
     private val routeParser: RouteParser,
-    private val localDataSourceValidator: LocalDataSourceValidator
+    private val csvFileLoader: CsvFileLoader,
+    private val appDispatchers: AppDispatchers
 ) : LocalRouteDataSource {
 
-    private val headerLineCount = 1
-    private val csvHeader =
-        "routeId,originHubId,destinationHubId,distanceKm,typicalDelayMin"
+    private companion object {
+        const val HEADER_LINE_COUNT = 1
+        const val CSV_HEADER =
+            "routeId,originHubId,destinationHubId,distanceKm,typicalDelayMin"
+    }
 
-    override fun loadRoutes(): List<RouteRaw> {
-        localDataSourceValidator.validate(routeFile)
-
-        val lines = routeFile.readLines()
-
-        if (lines.size <= headerLineCount) {
-            throw LocalDataException(
-                "CSV file contains no data rows: ${routeFile.name}"
-            )
+    override suspend fun loadRoutes(): List<RouteRaw> =
+        withContext(appDispatchers.io) {
+            loadRoutesFromCsv()
         }
 
-        val dataRows = lines.drop(headerLineCount)
-
-        return dataRows.mapIndexedNotNull { index, row ->
-            routeParser.parseRouteRow(
-                row = row,
-                rowNumber = index + headerLineCount
-            )
+    override suspend fun addRoute(route: RouteRaw) {
+        withContext(appDispatchers.io) {
+            val routes = loadRoutesFromCsv().toMutableList()
+            routes.add(route)
+            writeRoutesToCsv(routes)
         }
     }
 
-    override fun addRoute(route: RouteRaw) {
-        val routes = loadRoutes().toMutableList()
+    override suspend fun updateRoute(route: RouteRaw) {
+        withContext(appDispatchers.io) {
+            val routes = loadRoutesFromCsv().toMutableList()
 
-        routes.add(route)
+            val index = routes.indexOfFirst {
+                it.routeId == route.routeId
+            }
 
-        writeRoutes(routes)
+            if (index == -1) {
+                throw LocalDataException(
+                    "Route '${route.routeId}' was not found in local data."
+                )
+            }
+
+            routes[index] = route
+            writeRoutesToCsv(routes)
+        }
     }
 
-    override fun updateRoute(route: RouteRaw) {
-        val routes = loadRoutes().toMutableList()
+    override suspend fun deleteRoute(routeId: String) {
+        withContext(appDispatchers.io) {
+            val routes = loadRoutesFromCsv().toMutableList()
 
-        val routeIndex = routes.indexOfFirst { currentRoute ->
-            currentRoute.routeId == route.routeId
+            val removed = routes.removeIf {
+                it.routeId == routeId
+            }
+
+            if (!removed) {
+                throw LocalDataException(
+                    "Route '$routeId' was not found in local data."
+                )
+            }
+
+            writeRoutesToCsv(routes)
         }
-
-        if (routeIndex == -1) {
-            throw LocalDataException(
-                "Route '${route.routeId}' was not found in local data"
-            )
-        }
-
-        routes[routeIndex] = route
-
-        writeRoutes(routes)
     }
 
-    override fun deleteRoute(routeId: String) {
-        val routes = loadRoutes().toMutableList()
-
-        val wasRemoved = routes.removeIf { route ->
-            route.routeId == routeId
+    override suspend fun replaceRoutes(routes: List<RouteRaw>) {
+        withContext(appDispatchers.io) {
+            writeRoutesToCsv(routes)
         }
-
-        if (!wasRemoved) {
-            throw LocalDataException(
-                "Route '$routeId' was not found in local data"
-            )
-        }
-
-        writeRoutes(routes)
     }
 
-    override fun replaceRoutes(routes: List<RouteRaw>) {
-        writeRoutes(routes)
-    }
-
-    private fun writeRoutes(routes: List<RouteRaw>) {
-        val lines = buildList {
-            add(csvHeader)
-
-            addAll(
-                routes.map { route ->
-                    routeParser.toCsvRow(route)
-                }
-            )
-        }
-        routeFile.writeText(
-            lines.joinToString("\n")
+    private fun loadRoutesFromCsv(): List<RouteRaw> =
+        csvFileLoader.load(
+            file = routeFile,
+            parseRow = routeParser::parseRouteRow,
+            headerLineCount = HEADER_LINE_COUNT
         )
+
+    private fun writeRoutesToCsv(routes: List<RouteRaw>) {
+        val content = buildList {
+            add(CSV_HEADER)
+            addAll(routes.map(routeParser::toCsvRow))
+        }.joinToString(System.lineSeparator())
+
+        routeFile.writeText(content)
     }
 }
